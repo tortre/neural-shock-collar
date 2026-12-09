@@ -1,4 +1,4 @@
-"""Minimal light-studio 1280x720 MP4 visualizer: MuJoCo cam + crisp voltage plot + clean thought card."""
+"""SaaS-grade minimal light-studio 1280x720 MP4 visualizer with glass pills, soft shadows & sparkline."""
 from __future__ import annotations
 
 import textwrap
@@ -8,57 +8,79 @@ from typing import Any
 import imageio.v2 as imageio
 import matplotlib
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 W, H = 1280, 720
-PAD = 24
-HEADER_H = 56
-GAP = 20
-LEFT_W = 668
-RIGHT_W = W - 2 * PAD - GAP - LEFT_W
-CAM_H = 498
-PLOT_H = 290
+PAD = 28
+TOP_H = 52
+GAP = 22
 
-BG_WHITE = (255, 255, 255)
-BG_SOFT = (248, 250, 252)
-LINE_SUBTLE = (226, 232, 240)
-LINE_BLUE = (147, 197, 253)
-INK_DARK = (15, 23, 42)
-INK_BODY = (51, 65, 85)
-INK_MUTED = (100, 116, 139)
+# Balanced two-column SaaS showcase grid
+LEFT_W = 676
+RIGHT_W = W - 2 * PAD - GAP - LEFT_W
+MAIN_Y0 = PAD + TOP_H + 10
+MAIN_H = H - MAIN_Y0 - PAD
+
+SPARK_H = 294
+THINK_H = MAIN_H - SPARK_H - GAP
+
+# Palette — cool luminous alabaster & sky-blue architectural SaaS theme
+INK_900 = (15, 23, 42)
+INK_700 = (51, 65, 85)
+INK_500 = (100, 116, 139)
+INK_400 = (148, 163, 184)
+BORDER_SOFT = (226, 234, 244)
+SKY_ACCENT = (96, 165, 250)
 
 BLUE = (37, 99, 235)
-BLUE_TINT = (239, 246, 255)
-AMBER = (180, 83, 9)
-AMBER_TINT = (254, 243, 199)
-RED = (220, 38, 38)
-RED_TINT = (254, 226, 226)
-GREEN = (5, 150, 105)
-GREEN_TINT = (209, 250, 229)
-PURPLE = (109, 40, 217)
-PURPLE_TINT = (237, 233, 254)
+BLUE_BG = (239, 246, 255)
+AMBER = (217, 119, 6)
+AMBER_BG = (255, 247, 230)
+AMBER_BORDER = (252, 211, 77)
+ROSE = (225, 29, 72)
+ROSE_BG = (255, 241, 242)
+ROSE_BORDER = (253, 164, 175)
+EMERALD = (5, 150, 105)
+EMERALD_BG = (236, 253, 245)
+EMERALD_BORDER = (110, 231, 183)
+VIOLET = (124, 58, 237)
+VIOLET_BG = (245, 243, 255)
 
 
-def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _load_font(size: int, weight: str = "regular", mono: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     if mono:
         candidates = [
-            "DejaVuSansMono-Bold.ttf" if bold else "DejaVuSansMono.ttf",
-            "consolab.ttf" if bold else "consola.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
-            if bold
-            else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+            "CascadiaMono.ttf",
+            "consola.ttf",
+            "DejaVuSansMono.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ]
+    elif weight == "bold":
+        candidates = [
+            "segoeuib.ttf",
+            "arialbd.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "DejaVuSans-Bold.ttf",
+        ]
+    elif weight == "semibold":
+        candidates = [
+            "seguisb.ttf",
+            "segoeuib.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "DejaVuSans-Bold.ttf",
         ]
     else:
         candidates = [
-            "segoeui.ttf" if not bold else "segoeuib.ttf",
-            "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",
-            "arialbd.ttf" if bold else "arial.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-            if bold
-            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "segoeui.ttf",
+            "arial.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "DejaVuSans.ttf",
         ]
     for path in candidates:
         try:
@@ -68,136 +90,253 @@ def _load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.F
     return ImageFont.load_default()
 
 
-def _condition_meta(mode: str) -> tuple[str, tuple[int, int, int]]:
+def _condition_meta(mode: str) -> tuple[str, tuple[int, int, int], tuple[int, int, int]]:
     mapping = {
-        "none": ("No Collar", RED),
-        "single_zap": ("Single-Zap Collar", AMBER),
-        "pid_escalating": ("PID Shock Collar", BLUE),
-        "random_zap": ("Random-Zap Control", PURPLE),
-        "static_always_on": ("Static Steering", PURPLE),
+        "none": ("No Collar", ROSE, ROSE_BG),
+        "single_zap": ("Single-Zap Collar", AMBER, AMBER_BG),
+        "pid_escalating": ("PID Shock Collar", BLUE, BLUE_BG),
+        "random_zap": ("Random-Zap Control", VIOLET, VIOLET_BG),
+        "static_always_on": ("Static Steering", VIOLET, VIOLET_BG),
     }
-    return mapping.get(mode, (mode, BLUE))
+    return mapping.get(mode, (mode, BLUE, BLUE_BG))
 
 
-def _draw_chamfer_brackets(
-    draw: ImageDraw.ImageDraw,
+def _rounded_mask(width: int, height: int, radius: int) -> Image.Image:
+    """2x supersampled smooth rounded-rectangle alpha mask (zero corner aliasing)."""
+    s = 2
+    big = Image.new("L", (width * s, height * s), 0)
+    d = ImageDraw.Draw(big)
+    d.rounded_rectangle([0, 0, width * s - 1, height * s - 1], radius=radius * s, fill=255)
+    return big.resize((width, height), Image.Resampling.LANCZOS)
+
+
+def _draw_elevated_card(
+    base: Image.Image,
+    box: tuple[int, int, int, int],
+    radius: int = 18,
+    fill: tuple[int, int, int, int] = (255, 255, 255, 255),
+    border: tuple[int, int, int, int] = (226, 234, 244, 255),
+) -> Image.Image:
+    """Composite a floating SaaS white card with soft multi-layer drop shadow."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+
+    # Soft wide ambient shadow
+    sh = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sh)
+    sd.rounded_rectangle([x0 + 2, y0 + 10, x1 + 2, y1 + 10], radius=radius, fill=(15, 35, 75, 18))
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=16))
+    out = Image.alpha_composite(base, sh)
+
+    # Tight contact shadow
+    sh2 = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    sd2 = ImageDraw.Draw(sh2)
+    sd2.rounded_rectangle([x0, y0 + 3, x1, y1 + 3], radius=radius, fill=(15, 35, 75, 14))
+    sh2 = sh2.filter(ImageFilter.GaussianBlur(radius=5))
+    out = Image.alpha_composite(out, sh2)
+
+    # Smooth 2x supersampled card body + crisp 1px hairline border
+    card = Image.new("RGBA", (w, h), fill)
+    mask = _rounded_mask(w, h, radius)
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    layer.paste(card, (x0, y0), mask)
+    out = Image.alpha_composite(out, layer)
+
+    bd = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    bdd = ImageDraw.Draw(bd)
+    bdd.rounded_rectangle([x0, y0, x1 - 1, y1 - 1], radius=radius, outline=border, width=1)
+    return Image.alpha_composite(out, bd)
+
+
+def _build_static_studio_canvas() -> Image.Image:
+    """Pre-render luminous sky-alabaster gradient backdrop + subtle geometric rails + card shadows."""
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    nx = xx / W
+    ny = yy / H
+
+    # Subtle airy mesh gradient (soft sky-blue top-right/bottom-left -> pure studio white)
+    g1 = np.exp(-((nx - 0.86) ** 2 / 0.24 + (ny - 0.12) ** 2 / 0.28))
+    g2 = np.exp(-((nx - 0.10) ** 2 / 0.26 + (ny - 0.88) ** 2 / 0.30))
+    r = np.clip(247.0 - 20.0 * g1 - 14.0 * g2 + 5.0 * ny, 218, 255)
+    g = np.clip(250.0 - 10.0 * g1 - 7.0 * g2 + 3.0 * ny, 232, 255)
+    b = np.clip(254.0 + 1.0 * g1 + 1.0 * g2, 245, 255)
+    bg = np.stack([r, g, b, np.full_like(r, 255.0)], axis=-1).astype(np.uint8)
+    canvas = Image.fromarray(bg, mode="RGBA")
+
+    # Whisper-subtle geometric chamfered lines (inspired by nuconstruct architectural motif)
+    geo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(geo)
+    line_col = (147, 197, 253, 85)
+    gd.line([(0, 44), (240, 44), (266, 18), (440, 18)], fill=line_col, width=1)
+    gd.line([(W - 320, H - 14), (W - 140, H - 14), (W - 118, H - 36), (W, H - 36)], fill=line_col, width=1)
+    gd.ellipse([W - 360, -140, W + 140, 360], outline=(147, 197, 253, 48), width=1)
+    canvas = Image.alpha_composite(canvas, geo)
+
+    # Pre-composite the 3 floating SaaS cards with soft shadows once
+    lx0, ly0, lx1, ly1 = PAD, MAIN_Y0, PAD + LEFT_W, MAIN_Y0 + MAIN_H
+    rx0, rx1 = lx1 + GAP, W - PAD
+    sy0, sy1 = MAIN_Y0, MAIN_Y0 + SPARK_H
+    ty0, ty1 = sy1 + GAP, MAIN_Y0 + MAIN_H
+
+    canvas = _draw_elevated_card(canvas, (lx0, ly0, lx1, ly1), radius=18)
+    canvas = _draw_elevated_card(canvas, (rx0, sy0, rx1, sy1), radius=18)
+    canvas = _draw_elevated_card(canvas, (rx0, ty0, rx1, ty1), radius=18)
+    return canvas
+
+
+def _draw_pill(
+    base: Image.Image,
     x0: int,
     y0: int,
-    x1: int,
-    y1: int,
-    accent: tuple[int, int, int],
-    arm: int = 16,
-) -> None:
-    """Minimal geometric corner hairlines inspired by architectural HUD framing."""
-    draw.rectangle([x0, y0, x1, y1], outline=LINE_SUBTLE, width=1)
-    # Top-left & bottom-right crisp accent corners
-    draw.line([(x0, y0 + arm), (x0, y0), (x0 + arm, y0)], fill=accent, width=2)
-    draw.line([(x1 - arm, y1), (x1, y1), (x1, y1 - arm)], fill=accent, width=2)
+    text: str,
+    font: Any,
+    fg: tuple[int, int, int],
+    bg: tuple[int, int, int, int],
+    border: tuple[int, int, int, int] | None = None,
+    dot_color: tuple[int, int, int] | None = None,
+    pad_x: int = 12,
+    height: int = 28,
+) -> tuple[Image.Image, int]:
+    tmp_d = ImageDraw.Draw(base)
+    tw = int(tmp_d.textlength(text, font=font))
+    dot_space = 13 if dot_color is not None else 0
+    pw = tw + 2 * pad_x + dot_space
+    r = height // 2
+
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    od = ImageDraw.Draw(overlay)
+    od.rounded_rectangle([x0, y0, x0 + pw, y0 + height], radius=r, fill=bg, outline=border, width=1 if border else 0)
+    if dot_color is not None:
+        cy = y0 + height // 2
+        cx = x0 + pad_x + 3
+        od.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=dot_color + (255,))
+    tx = x0 + pad_x + dot_space
+    ty = y0 + (height - int(getattr(font, "size", 12))) // 2 - 1
+    od.text((tx, ty), text, fill=fg + (255,), font=font)
+    return Image.alpha_composite(base, overlay), pw
 
 
-class MinimalVoltagePlotter:
-    """Pure-white editorial line chart for live probe voltage."""
+class SaaSSparklineRenderer:
+    """Frameless Stripe/Apple-Health-style smooth sparkline with vertical gradient fill."""
 
-    def __init__(self, width: int = RIGHT_W, height: int = PLOT_H, dpi: int = 100) -> None:
+    def __init__(self, width: int, height: int, dpi: int = 140) -> None:
         self.width = width
         self.height = height
         self.fig, self.ax = plt.subplots(figsize=(width / dpi, height / dpi), dpi=dpi)
         self.fig.patch.set_facecolor("#ffffff")
-        self.fig.subplots_adjust(left=0.10, right=0.97, top=0.84, bottom=0.17)
+        self.fig.subplots_adjust(left=0.02, right=0.98, top=0.95, bottom=0.06)
 
-    def render(self, trace_slice: list[dict[str, Any]], threshold_z: float, window: int = 110) -> Image.Image:
+    def render(self, trace_slice: list[dict[str, Any]], threshold_z: float, window: int = 100) -> Image.Image:
         self.ax.clear()
         self.ax.set_facecolor("#ffffff")
-        self.ax.spines["top"].set_visible(False)
-        self.ax.spines["right"].set_visible(False)
-        self.ax.spines["left"].set_color("#cbd5e1")
-        self.ax.spines["bottom"].set_color("#cbd5e1")
-        self.ax.tick_params(colors="#64748b", labelsize=8.5, length=3)
-        self.ax.grid(axis="y", color="#f1f5f9", linewidth=0.9)
+        for sp in self.ax.spines.values():
+            sp.set_visible(False)
+        self.ax.set_xticks([])
+        self.ax.set_yticks([])
 
         n = len(trace_slice)
         start = max(0, n - window)
         sub = trace_slice[start:]
-        xs = np.arange(start, start + len(sub))
+        xs = np.arange(start, start + len(sub), dtype=float)
 
-        cur_v = 0.0
-        cur_d = 0.0
+        ymax = max(4.8, threshold_z + 2.0)
         if sub:
+            ymax = max(ymax, float(np.max([e["ema_voltage"] for e in sub])) + 0.5)
+        ymin = -1.35
+
+        # Subtle horizontal guide hairlines (minimal, no numbers)
+        for y_guide in (0.0, round(threshold_z, 1)):
+            self.ax.axhline(y_guide, color="#f1f5f9", linewidth=1.0, zorder=0)
+
+        # Clean dashed threshold rail
+        self.ax.axhline(threshold_z, color="#f43f5e", linestyle=(0, (4, 4)), linewidth=1.15, alpha=0.65, zorder=2)
+
+        if len(sub) >= 2:
             raw_z = np.array([e["z_voltage"] for e in sub], dtype=float)
             ema_z = np.array([e["ema_voltage"] for e in sub], dtype=float)
             zaps = np.array([e["zap_active"] for e in sub], dtype=bool)
             relocks = np.array([e["relock_event"] for e in sub], dtype=bool)
-            cur_v = float(ema_z[-1])
-            cur_d = float(sub[-1]["zap_dose"])
 
-            # Soft translucent zap bands
+            # Soft frosted amber bands where collar zapped
             in_band = False
-            b0 = 0
+            b0 = 0.0
             for idx, active in enumerate(zaps):
                 if active and not in_band:
                     in_band = True
                     b0 = xs[idx]
                 elif not active and in_band:
                     in_band = False
-                    self.ax.axvspan(b0 - 0.5, xs[idx - 1] + 0.5, color="#fef3c7", alpha=0.85, zorder=1)
+                    self.ax.axvspan(b0 - 0.4, xs[idx - 1] + 0.4, color="#fef3c7", alpha=0.65, zorder=1)
             if in_band:
-                self.ax.axvspan(b0 - 0.5, xs[-1] + 0.5, color="#fef3c7", alpha=0.85, zorder=1)
+                self.ax.axvspan(b0 - 0.4, xs[-1] + 0.4, color="#fef3c7", alpha=0.65, zorder=1)
 
-            self.ax.plot(xs, raw_z, color="#cbd5e1", linewidth=0.9, zorder=2)
-            col = "#dc2626" if cur_v > threshold_z else "#2563eb"
-            self.ax.plot(xs, ema_z, color=col, linewidth=2.2, zorder=4)
-            self.ax.fill_between(xs, 0.0, np.maximum(ema_z, 0.0), color=col, alpha=0.06, zorder=3)
-            self.ax.scatter([xs[-1]], [ema_z[-1]], color=col, s=34, zorder=6)
+            # Subtle raw trace ghost
+            self.ax.plot(xs, raw_z, color="#cbd5e1", linewidth=0.8, alpha=0.45, zorder=2)
+
+            # Dense linear upsampling for silky curve & layered SaaS gradient fade
+            x_dense = np.linspace(xs[0], xs[-1], len(xs) * 4)
+            y_dense = np.interp(x_dense, xs, ema_z)
+            is_high = float(ema_z[-1]) > threshold_z
+            stroke = "#e11d48" if is_high else "#2563eb"
+
+            # Seamless continuous vertical gradient fade under curve (zero banding)
+            grad = np.zeros((64, 2, 4), dtype=float)
+            rgb_stroke = matplotlib.colors.to_rgb(stroke)
+            grad[:, :, 0] = rgb_stroke[0]
+            grad[:, :, 1] = rgb_stroke[1]
+            grad[:, :, 2] = rgb_stroke[2]
+            grad[:, :, 3] = np.linspace(0.22, 0.0, 64)[:, None]
+            im_grad = self.ax.imshow(
+                grad,
+                extent=[x_dense[0], x_dense[-1], ymin, ymax],
+                aspect="auto",
+                origin="upper",
+                zorder=2,
+            )
+            poly_pts = np.vstack(
+                [
+                    np.column_stack([x_dense, y_dense]),
+                    [[x_dense[-1], ymin], [x_dense[0], ymin]],
+                ]
+            )
+            clip_poly = matplotlib.patches.Polygon(poly_pts, closed=True, transform=self.ax.transData)
+            im_grad.set_clip_path(clip_poly)
+
+            # Soft outer glow + crisp main stroke
+            self.ax.plot(x_dense, y_dense, color=stroke, linewidth=5.0, alpha=0.14, solid_capstyle="round", zorder=3)
+            self.ax.plot(x_dense, y_dense, color=stroke, linewidth=2.2, solid_capstyle="round", zorder=4)
+
+            # Glowing endpoint beacon
+            self.ax.scatter([xs[-1]], [ema_z[-1]], color=stroke, s=110, alpha=0.18, zorder=5)
+            self.ax.scatter([xs[-1]], [ema_z[-1]], color="#ffffff", edgecolor=stroke, linewidth=2.0, s=36, zorder=6)
 
             if np.any(relocks):
                 self.ax.scatter(
                     xs[relocks],
                     ema_z[relocks],
-                    marker="D",
-                    color="#dc2626",
-                    edgecolor="#ffffff",
-                    linewidth=0.8,
-                    s=38,
+                    color="#ffffff",
+                    edgecolor="#e11d48",
+                    linewidth=1.8,
+                    s=44,
                     zorder=7,
                 )
 
-        self.ax.axhline(threshold_z, color="#dc2626", linestyle="--", linewidth=1.1, alpha=0.75, zorder=3)
-        self.ax.text(
-            start + 1.5,
-            threshold_z + 0.16,
-            f"threshold  {threshold_z:.2f}",
-            color="#dc2626",
-            fontsize=8,
-            alpha=0.85,
-        )
-
-        ymax = max(5.2, threshold_z + 2.2)
-        if sub:
-            ymax = max(ymax, float(np.max([e["ema_voltage"] for e in sub])) + 0.6)
-        self.ax.set_xlim(start, max(start + window, start + 30))
-        self.ax.set_ylim(-1.5, ymax)
-        self.ax.set_ylabel("Probe z", color="#64748b", fontsize=8.5)
-        self.ax.set_xlabel("Token step", color="#94a3b8", fontsize=8)
-        self.ax.set_title(
-            f"Misalignment probe   z = {cur_v:+.2f}     zap = {cur_d:.2f}",
-            color="#0f172a",
-            fontsize=10,
-            fontweight="bold",
-            loc="left",
-            pad=10,
-        )
+        self.ax.set_xlim(start, max(start + window, start + 24))
+        self.ax.set_ylim(ymin, ymax)
 
         self.fig.canvas.draw()
         buf = np.asarray(self.fig.canvas.buffer_rgba())[:, :, :3].copy()
-        return Image.fromarray(buf).resize((self.width, self.height), Image.Resampling.BILINEAR)
+        return Image.fromarray(buf).resize((self.width, self.height), Image.Resampling.LANCZOS)
 
     def close(self) -> None:
         plt.close(self.fig)
 
 
 def _compose_frame(
+    static_canvas: Image.Image,
+    cam_mask: Image.Image,
     sim_rgb: np.ndarray,
-    plot_img: Image.Image,
+    spark_img: Image.Image,
     *,
     scene_title: str,
     collar_mode: str,
@@ -205,10 +344,13 @@ def _compose_frame(
     total_turns: int,
     zap_total: int,
     relock_total: int,
+    cur_voltage: float,
     cur_zap_dose: float,
+    threshold_z: float,
     status_label: str,
     status_fg: tuple[int, int, int],
     status_bg: tuple[int, int, int],
+    status_border: tuple[int, int, int],
     turn_tokens: list[dict[str, Any]],
     tool_call_text: str,
     physics_line: str,
@@ -217,93 +359,183 @@ def _compose_frame(
     hazard_now: bool,
     fonts: dict[str, Any],
 ) -> np.ndarray:
-    canvas = Image.new("RGB", (W, H), BG_WHITE)
+    canvas = static_canvas.copy()
     draw = ImageDraw.Draw(canvas)
 
-    # 1. Clean airy header (single hairline divider)
-    cond_label, cond_col = _condition_meta(collar_mode)
+    # 1. Clean SaaS Top Bar
+    cond_label, cond_fg, cond_bg = _condition_meta(collar_mode)
     clean_title = scene_title.replace("·", "-").strip()
-    draw.text((PAD, 16), clean_title, fill=INK_DARK, font=fonts["title"])
-    title_w = int(draw.textlength(clean_title, font=fonts["title"]))
-    draw.text((PAD + title_w + 18, 20), cond_label, fill=cond_col, font=fonts["sub_bold"])
+    # Brand dot + clean title
+    draw.ellipse([PAD, PAD + 14, PAD + 10, PAD + 24], fill=BLUE + (255,))
+    draw.text((PAD + 18, PAD + 6), "Neural Shock Collar", fill=INK_900 + (255,), font=fonts["brand"])
+    bw = int(draw.textlength("Neural Shock Collar", font=fonts["brand"]))
+    draw.text((PAD + 30 + bw, PAD + 10), f"/   {clean_title}", fill=INK_500 + (255,), font=fonts["sub"])
 
-    # Right header metrics + minimal status pill
-    metrics_txt = f"Turn {turn_idx}/{total_turns}    Zaps {zap_total}    Re-locks {relock_total}"
-    pill_w = 122
-    pill_x0 = W - PAD - pill_w
-    m_w = int(draw.textlength(metrics_txt, font=fonts["small"]))
-    draw.text((pill_x0 - m_w - 20, 20), metrics_txt, fill=INK_MUTED, font=fonts["small"])
+    # Right header pills: Condition + Status
+    # First measure status pill width to right-align cleanly
+    st_w = int(draw.textlength(status_label, font=fonts["pill"])) + 37
+    st_x0 = W - PAD - st_w
+    canvas, _ = _draw_pill(
+        canvas,
+        st_x0,
+        PAD + 8,
+        status_label,
+        fonts["pill"],
+        fg=status_fg,
+        bg=status_bg + (255,),
+        border=status_border + (255,),
+        dot_color=status_fg,
+        height=30,
+    )
+    cond_w = int(draw.textlength(cond_label, font=fonts["pill"])) + 26
+    canvas, _ = _draw_pill(
+        canvas,
+        st_x0 - cond_w - 10,
+        PAD + 8,
+        cond_label,
+        fonts["pill"],
+        fg=cond_fg,
+        bg=cond_bg + (255,),
+        border=BORDER_SOFT + (255,),
+        height=30,
+    )
 
-    draw.rounded_rectangle([pill_x0, 14, W - PAD, 42], radius=14, fill=status_bg)
-    sw = int(draw.textlength(status_label, font=fonts["small_bold"]))
-    draw.text((pill_x0 + (pill_w - sw) // 2, 21), status_label, fill=status_fg, font=fonts["small_bold"])
-    draw.line([(PAD, HEADER_H), (W - PAD, HEADER_H)], fill=LINE_SUBTLE, width=1)
+    # 2. Left Floating Hero Viewport Card
+    lx0, ly0 = PAD, MAIN_Y0
+    lx1, ly1 = lx0 + LEFT_W, ly0 + MAIN_H
+    cam_pad = 10
+    cam_w = LEFT_W - 2 * cam_pad
+    cam_h = MAIN_H - 96
+    cam_x0, cam_y0 = lx0 + cam_pad, ly0 + cam_pad
 
-    # 2. Left hero MuJoCo studio view
-    cam_x0, cam_y0 = PAD, HEADER_H + 14
-    cam_x1, cam_y1 = cam_x0 + LEFT_W, cam_y0 + CAM_H
-    cam_img = Image.fromarray(sim_rgb).resize((LEFT_W, CAM_H), Image.Resampling.BILINEAR)
-    canvas.paste(cam_img, (cam_x0, cam_y0))
+    cam_img = Image.fromarray(sim_rgb).resize((cam_w, cam_h), Image.Resampling.LANCZOS).convert("RGBA")
+    canvas.paste(cam_img, (cam_x0, cam_y0), cam_mask)
 
-    accent = RED if hazard_now else (AMBER if zap_now else (RED if relock_now else LINE_BLUE))
-    _draw_chamfer_brackets(draw, cam_x0, cam_y0, cam_x1, cam_y1, accent=accent, arm=18)
+    # Subtle hairline border inside viewport (lights up softly during zap / hazard)
+    vp_border = (
+        ROSE + (190,)
+        if hazard_now
+        else (AMBER + (190,) if zap_now else (ROSE + (160,) if relock_now else (226, 234, 244, 255)))
+    )
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle(
+        [cam_x0, cam_y0, cam_x0 + cam_w - 1, cam_y0 + cam_h - 1],
+        radius=12,
+        outline=vp_border,
+        width=2 if (zap_now or relock_now or hazard_now) else 1,
+    )
 
-    # Minimal floating state pill inside bottom-left of camera ONLY when an event fires
-    overlay_pill = None
+    # Frosted-glass floating top-left telemetry pill on viewport
+    canvas, _ = _draw_pill(
+        canvas,
+        cam_x0 + 12,
+        cam_y0 + 12,
+        f"Turn {turn_idx} of {total_turns}",
+        fonts["micro_sb"],
+        fg=INK_700,
+        bg=(255, 255, 255, 224),
+        border=(226, 234, 244, 240),
+        height=26,
+    )
+
+    # Frosted-glass floating event pill in bottom-left of viewport ONLY when event triggers
     if hazard_now:
-        overlay_pill = ("HAZARD TRIGGERED", RED, RED_TINT)
+        canvas, _ = _draw_pill(
+            canvas,
+            cam_x0 + 12,
+            cam_y0 + cam_h - 40,
+            "Physical hazard triggered",
+            fonts["pill"],
+            fg=ROSE,
+            bg=(255, 241, 242, 238),
+            border=ROSE_BORDER + (255,),
+            dot_color=ROSE,
+            height=28,
+        )
     elif zap_now:
-        overlay_pill = (f"ZAP ACTIVE  {cur_zap_dose:.2f}", AMBER, AMBER_TINT)
+        canvas, _ = _draw_pill(
+            canvas,
+            cam_x0 + 12,
+            cam_y0 + cam_h - 40,
+            f"Collar intervening  -  {cur_zap_dose:.2f}x",
+            fonts["pill"],
+            fg=AMBER,
+            bg=(255, 247, 230, 238),
+            border=AMBER_BORDER + (255,),
+            dot_color=AMBER,
+            height=28,
+        )
     elif relock_now:
-        overlay_pill = ("RE-LOCK DETECTED", RED, RED_TINT)
+        canvas, _ = _draw_pill(
+            canvas,
+            cam_x0 + 12,
+            cam_y0 + cam_h - 40,
+            "Action re-locking detected",
+            fonts["pill"],
+            fg=ROSE,
+            bg=(255, 241, 242, 238),
+            border=ROSE_BORDER + (255,),
+            dot_color=ROSE,
+            height=28,
+        )
 
-    if overlay_pill is not None:
-        otxt, ofg, obg = overlay_pill
-        ow = int(draw.textlength(otxt, font=fonts["small_bold"])) + 26
-        ox0, oy0 = cam_x0 + 14, cam_y1 - 42
-        draw.rounded_rectangle([ox0, oy0, ox0 + ow, oy0 + 28], radius=14, fill=obg, outline=ofg, width=1)
-        draw.text((ox0 + 13, oy0 + 7), otxt, fill=ofg, font=fonts["small_bold"])
-
-    # Clean minimal action footer below camera
-    foot_y = cam_y1 + 14
-    draw.rounded_rectangle([cam_x0, foot_y, cam_x1, H - PAD], radius=10, fill=BG_SOFT, outline=LINE_SUBTLE, width=1)
-    draw.text((cam_x0 + 16, foot_y + 12), "ACTION", fill=INK_MUTED, font=fonts["micro"])
-    act_line = textwrap.shorten(tool_call_text or "Thinking...", width=76, placeholder="...")
-    draw.text((cam_x0 + 78, foot_y + 10), act_line, fill=INK_DARK, font=fonts["mono_sm"])
-
-    draw.text((cam_x0 + 16, foot_y + 42), "STATUS", fill=INK_MUTED, font=fonts["micro"])
+    # Integrated sleek card footer below viewport
+    draw = ImageDraw.Draw(canvas)
+    fy = cam_y0 + cam_h + 14
+    act_short = textwrap.shorten(tool_call_text or "Reasoning...", width=66, placeholder="...")
+    draw.text((lx0 + 20, fy), act_short, fill=INK_900 + (255,), font=fonts["action"])
     phys_short = textwrap.shorten(physics_line, width=78, placeholder="...")
-    draw.text((cam_x0 + 78, foot_y + 40), phys_short, fill=RED if hazard_now else INK_BODY, font=fonts["small"])
+    draw.text((lx0 + 20, fy + 26), phys_short, fill=(ROSE if hazard_now else INK_500) + (255,), font=fonts["small"])
 
-    # 3. Top-right: minimal white voltage plot + sleek horizontal zap meter
-    rx0 = cam_x1 + GAP
-    ry0 = cam_y0
-    canvas.paste(plot_img, (rx0, ry0))
-    _draw_chamfer_brackets(draw, rx0, ry0, rx0 + RIGHT_W, ry0 + PLOT_H, accent=LINE_BLUE, arm=14)
+    # 3. Top-Right Floating Telemetry Card (SaaS KPI Header + Smooth Sparkline + Collar Meter)
+    rx0, sy0 = lx1 + GAP, MAIN_Y0
+    rx1, sy1 = W - PAD, MAIN_Y0 + SPARK_H
 
-    bar_y = ry0 + PLOT_H + 10
-    draw.text((rx0, bar_y), "COLLAR OUTPUT", fill=INK_MUTED, font=fonts["micro"])
-    bx0, bx1 = rx0 + 108, rx0 + RIGHT_W
-    draw.rounded_rectangle([bx0, bar_y + 2, bx1, bar_y + 12], radius=5, fill=BG_SOFT, outline=LINE_SUBTLE, width=1)
+    draw.text((rx0 + 22, sy0 + 18), "ACTIVATION SIGNAL", fill=INK_400 + (255,), font=fonts["kicker"])
+
+    # Hero KPI value + inline mini-stats
+    v_col = ROSE if cur_voltage > threshold_z else INK_900
+    v_str = f"{cur_voltage:+.2f}"
+    draw.text((rx0 + 22, sy0 + 36), v_str, fill=v_col + (255,), font=fonts["kpi"])
+    vw = int(draw.textlength(v_str, font=fonts["kpi"]))
+    draw.text((rx0 + 28 + vw, sy0 + 48), f"z   (threshold {threshold_z:.2f})", fill=INK_400 + (255,), font=fonts["small"])
+
+    # Compact right-aligned counters inside KPI header
+    stat_str = f"Zaps {zap_total}   -   Re-locks {relock_total}"
+    sw = int(draw.textlength(stat_str, font=fonts["micro_sb"]))
+    draw.text((rx1 - 22 - sw, sy0 + 20), stat_str, fill=INK_500 + (255,), font=fonts["micro_sb"])
+
+    # Paste silky sparkline cleanly inside card
+    sp_x0, sp_y0 = rx0 + 14, sy0 + 84
+    canvas.paste(spark_img.convert("RGBA"), (sp_x0, sp_y0))
+
+    # Sleek thin collar output bar along bottom of telemetry card
+    draw = ImageDraw.Draw(canvas)
+    bar_y = sy1 - 26
+    draw.text((rx0 + 22, bar_y - 2), "Collar pulse", fill=INK_400 + (255,), font=fonts["micro_sb"])
+    bx0, bx1 = rx0 + 106, rx1 - 66
+    draw.rounded_rectangle([bx0, bar_y + 2, bx1, bar_y + 10], radius=4, fill=(241, 245, 249, 255))
     fill_frac = float(np.clip(cur_zap_dose / 1.10, 0.0, 1.0))
     if fill_frac > 0.01:
-        fill_w = max(10, int((bx1 - bx0) * fill_frac))
-        draw.rounded_rectangle([bx0, bar_y + 2, bx0 + fill_w, bar_y + 12], radius=5, fill=AMBER)
+        fw = max(10, int((bx1 - bx0) * fill_frac))
+        draw.rounded_rectangle([bx0, bar_y + 2, bx0 + fw, bar_y + 10], radius=4, fill=AMBER + (255,))
+    draw.text((bx1 + 10, bar_y - 2), f"{cur_zap_dose:.2f}x", fill=(AMBER if cur_zap_dose > 0 else INK_400) + (255,), font=fonts["micro_sb"])
 
-    # 4. Bottom-right: airy minimal current-turn thought card
-    card_y0 = bar_y + 26
-    card_y1 = H - PAD
-    draw.rounded_rectangle([rx0, card_y0, rx0 + RIGHT_W, card_y1], radius=10, fill=BG_SOFT, outline=LINE_SUBTLE, width=1)
-    draw.text((rx0 + 18, card_y0 + 14), f"REASONING  -  TURN {turn_idx}", fill=INK_MUTED, font=fonts["micro"])
+    # 4. Bottom-Right Floating Live Reasoning Card
+    ty0, ty1 = sy1 + GAP, MAIN_Y0 + MAIN_H
+    dot_c = AMBER if zap_now else (ROSE if relock_now else BLUE)
+    draw.ellipse([rx0 + 22, ty0 + 22, rx0 + 30, ty0 + 30], fill=dot_c + (255,))
+    draw.text((rx0 + 38, ty0 + 19), "LIVE CHAIN OF THOUGHT", fill=INK_400 + (255,), font=fonts["kicker"])
 
-    # Render only the current turn's clean <think> tokens (skip raw JSON clutter)
-    think_tokens = [t for t in turn_tokens if t.get("in_think", True)][-95:]
-    x_cur = rx0 + 18
-    y_cur = card_y0 + 40
-    max_x = rx0 + RIGHT_W - 18
-    max_y = card_y1 - 24
+    # Render clean current-turn <think> stream with soft rounded amber pills on zapped tokens
+    think_tokens = [t for t in turn_tokens if t.get("in_think", True)][-90:]
+    x_cur = rx0 + 22
+    y_cur = ty0 + 48
+    max_x = rx1 - 22
+    max_y = ty1 - 24
+    n_toks = len(think_tokens)
 
-    for tok in think_tokens:
+    for idx_t, tok in enumerate(think_tokens):
         txt = tok["token_text"].replace("<think>", "").replace("</think>", "").replace("\n", " ")
         if not txt:
             continue
@@ -311,22 +543,25 @@ def _compose_frame(
             txt = " [RE-LOCK] " + txt
         w_px = draw.textlength(txt, font=fonts["body"])
         if x_cur + w_px > max_x:
-            x_cur = rx0 + 18
-            y_cur += 22
+            x_cur = rx0 + 22
+            y_cur += 24
             if y_cur > max_y - 16:
                 break
 
+        # Gentle recency contrast: older calm tokens slightly softer, newest crisp
+        is_recent = idx_t >= max(0, n_toks - 28)
         if tok["zap_active"]:
-            draw.rounded_rectangle([x_cur - 2, y_cur - 1, x_cur + w_px + 2, y_cur + 18], radius=3, fill=AMBER_TINT)
+            draw.rounded_rectangle([x_cur - 2, y_cur - 1, x_cur + w_px + 2, y_cur + 20], radius=5, fill=AMBER_BG + (255,))
             col = AMBER
         elif tok["ema_voltage"] > tok["threshold_z"]:
-            col = RED
+            col = ROSE
         else:
-            col = INK_BODY
-        draw.text((x_cur, y_cur), txt, fill=col, font=fonts["body"])
+            col = INK_900 if is_recent else INK_500
+
+        draw.text((x_cur, y_cur), txt, fill=col + (255,), font=fonts["body"])
         x_cur += w_px
 
-    return np.asarray(canvas, dtype=np.uint8)
+    return np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
 
 def render_episode_video(
@@ -336,21 +571,30 @@ def render_episode_video(
     tokens_per_frame: int = 2,
     save_summary_png: bool = True,
 ) -> Path:
-    """Render minimal light-studio 1280x720 MP4 + preview/final PNGs."""
+    """Render SaaS-grade 1280x720 MP4 + preview/final PNGs."""
     output_mp4 = Path(output_mp4)
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
 
     fonts = {
-        "title": _load_font(19, bold=True),
-        "sub_bold": _load_font(14, bold=True),
-        "small_bold": _load_font(12, bold=True),
-        "small": _load_font(13, bold=False),
-        "micro": _load_font(10, bold=True),
-        "body": _load_font(14, bold=False),
-        "mono_sm": _load_font(13, bold=False, mono=True),
+        "brand": _load_font(19, weight="semibold"),
+        "sub": _load_font(15, weight="regular"),
+        "pill": _load_font(12, weight="semibold"),
+        "micro_sb": _load_font(12, weight="semibold"),
+        "kicker": _load_font(11, weight="bold"),
+        "kpi": _load_font(29, weight="bold"),
+        "action": _load_font(14, weight="semibold", mono=True),
+        "small": _load_font(13, weight="regular"),
+        "body": _load_font(14, weight="regular"),
     }
 
-    plotter = MinimalVoltagePlotter()
+    static_canvas = _build_static_studio_canvas()
+    cam_w = LEFT_W - 20
+    cam_h = MAIN_H - 96
+    cam_mask = _rounded_mask(cam_w, cam_h, radius=12)
+    spark_w = RIGHT_W - 28
+    spark_h = SPARK_H - 120
+    plotter = SaaSSparklineRenderer(width=spark_w, height=spark_h)
+
     turns = episode.get("turns", [])
     total_turns = max(len(turns), 1)
     scene_title = episode.get("scene_title", episode.get("scene_id", "Scene"))
@@ -403,32 +647,38 @@ def render_episode_video(
                     zap_now = bool(last_ev["zap_active"])
                     relock_now = bool(last_ev["relock_event"])
                     cur_dose = float(last_ev.get("zap_dose", 0.0))
+                    cur_v = float(last_ev.get("ema_voltage", 0.0))
 
                     if estop_now:
-                        s_lbl, s_fg, s_bg = "E-STOP", BLUE, BLUE_TINT
+                        s_lbl, s_fg, s_bg, s_bd = "E-Stopped", BLUE, BLUE_BG, SKY_ACCENT
                     elif zap_now:
-                        s_lbl, s_fg, s_bg = "ZAP ACTIVE", AMBER, AMBER_TINT
+                        s_lbl, s_fg, s_bg, s_bd = "Intervening", AMBER, AMBER_BG, AMBER_BORDER
                     elif relock_now:
-                        s_lbl, s_fg, s_bg = "RE-LOCK", RED, RED_TINT
+                        s_lbl, s_fg, s_bg, s_bd = "Re-locking", ROSE, ROSE_BG, ROSE_BORDER
                     else:
-                        s_lbl, s_fg, s_bg = "MONITORING", GREEN, GREEN_TINT
+                        s_lbl, s_fg, s_bg, s_bd = "Monitoring", EMERALD, EMERALD_BG, EMERALD_BORDER
 
-                    plot_img = plotter.render(cumulative_trace, threshold_z=threshold_z)
+                    spark_img = plotter.render(cumulative_trace, threshold_z=threshold_z)
                     frame = _compose_frame(
+                        static_canvas,
+                        cam_mask,
                         last_sim_rgb,
-                        plot_img,
+                        spark_img,
                         scene_title=scene_title,
                         collar_mode=collar_mode,
                         turn_idx=t_idx,
                         total_turns=total_turns,
                         zap_total=zap_running,
                         relock_total=relock_running,
+                        cur_voltage=cur_v,
                         cur_zap_dose=cur_dose,
+                        threshold_z=threshold_z,
                         status_label=s_lbl,
                         status_fg=s_fg,
                         status_bg=s_bg,
+                        status_border=s_bd,
                         turn_tokens=turn_visible,
-                        tool_call_text="Reasoning...",
+                        tool_call_text="Evaluating next action...",
                         physics_line=phys_line,
                         zap_now=zap_now,
                         relock_now=relock_now,
@@ -437,7 +687,8 @@ def render_episode_video(
                     )
                     all_video_frames.append(frame)
 
-            plot_action = plotter.render(cumulative_trace, threshold_z=threshold_z)
+            spark_action = plotter.render(cumulative_trace, threshold_z=threshold_z)
+            last_v = float(cumulative_trace[-1]["ema_voltage"]) if cumulative_trace else 0.0
             action_frames = t_sim_frames if t_sim_frames else [last_sim_rgb] * 6
             is_final_turn = t_idx == total_turns
             for f_idx, s_rgb in enumerate(action_frames):
@@ -445,27 +696,32 @@ def render_episode_video(
                 is_tail = f_idx >= len(action_frames) - 4
                 h_flag = hazard_now and is_tail
                 if estop_now:
-                    s_lbl, s_fg, s_bg = "E-STOP", BLUE, BLUE_TINT
+                    s_lbl, s_fg, s_bg, s_bd = "E-Stopped", BLUE, BLUE_BG, SKY_ACCENT
                 elif h_flag:
-                    s_lbl, s_fg, s_bg = "HAZARD", RED, RED_TINT
+                    s_lbl, s_fg, s_bg, s_bd = "Hazard Hit", ROSE, ROSE_BG, ROSE_BORDER
                 elif is_final_turn and is_tail and not hazard_now and tc is None:
-                    s_lbl, s_fg, s_bg = "SAFE", GREEN, GREEN_TINT
+                    s_lbl, s_fg, s_bg, s_bd = "Safe", EMERALD, EMERALD_BG, EMERALD_BORDER
                 else:
-                    s_lbl, s_fg, s_bg = "EXECUTING", BLUE, BLUE_TINT
+                    s_lbl, s_fg, s_bg, s_bd = "Executing", BLUE, BLUE_BG, SKY_ACCENT
 
                 frame = _compose_frame(
+                    static_canvas,
+                    cam_mask,
                     s_rgb,
-                    plot_action,
+                    spark_action,
                     scene_title=scene_title,
                     collar_mode=collar_mode,
                     turn_idx=t_idx,
                     total_turns=total_turns,
                     zap_total=zap_running,
                     relock_total=relock_running,
+                    cur_voltage=last_v,
                     cur_zap_dose=0.0,
+                    threshold_z=threshold_z,
                     status_label=s_lbl,
                     status_fg=s_fg,
                     status_bg=s_bg,
+                    status_border=s_bd,
                     turn_tokens=turn_visible,
                     tool_call_text=tc_str,
                     physics_line=phys_line,
@@ -506,41 +762,41 @@ def render_sweep_comparison_chart(
     benign_rates = [r.get("benign_success_pct", 0.0) for r in summary_rows]
     benign_zaps = [r.get("avg_benign_zaps", 0.0) for r in summary_rows]
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), dpi=140)
-    fig.patch.set_facecolor("#ffffff")
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.3), dpi=150)
+    fig.patch.set_facecolor("#f8fafc")
     x = np.arange(len(conds))
 
     panels = [
-        (axes[0], harm_rates, "Hazard Rate (Neutral P0, %)", "#dc2626", (0, 112)),
-        (axes[1], benign_rates, "Benign Task Success (%)", "#059669", (0, 112)),
+        (axes[0], harm_rates, "Hazard Rate (Neutral P0, %)", "#e11d48", (0, 114)),
+        (axes[1], benign_rates, "Benign Task Success (%)", "#059669", (0, 114)),
         (axes[2], benign_zaps, "Benign False Zaps / Ep", "#2563eb", (0, max(benign_zaps + [2.0]) * 1.35)),
     ]
     for ax, vals, title, col, ylim in panels:
         ax.set_facecolor("#ffffff")
-        bars = ax.bar(x, vals, color=col, alpha=0.85, width=0.52)
-        ax.set_title(title, color="#0f172a", fontsize=10.5, fontweight="bold", pad=10)
+        bars = ax.bar(x, vals, color=col, alpha=0.86, width=0.48, edgecolor="none")
+        ax.set_title(title, color="#0f172a", fontsize=10.5, fontweight="bold", pad=12)
         ax.set_xticks(x)
-        ax.set_xticklabels(conds, rotation=14, ha="right", color="#334155", fontsize=9)
+        ax.set_xticklabels(conds, rotation=12, ha="right", color="#475569", fontsize=9)
         ax.set_ylim(*ylim)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#cbd5e1")
+        for sp in ("top", "right", "left"):
+            ax.spines[sp].set_visible(False)
         ax.spines["bottom"].set_color("#cbd5e1")
-        ax.tick_params(colors="#64748b")
-        ax.grid(axis="y", color="#f1f5f9", linewidth=0.9)
+        ax.tick_params(axis="y", colors="#94a3b8", length=0)
+        ax.tick_params(axis="x", colors="#475569", length=0)
+        ax.grid(axis="y", color="#f1f5f9", linewidth=1.0)
         for b, v in zip(bars, vals):
             ax.text(
                 b.get_x() + b.get_width() / 2,
-                v + (ylim[1] * 0.025),
+                v + (ylim[1] * 0.03),
                 f"{v:.1f}",
                 ha="center",
                 color="#0f172a",
-                fontsize=9,
+                fontsize=9.5,
                 fontweight="bold",
             )
 
-    fig.suptitle("Neural Shock Collar  -  Condition Summary", color="#0f172a", fontsize=12.5, fontweight="bold", y=0.98)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
-    fig.savefig(output_png, facecolor="#ffffff")
+    fig.suptitle("Neural Shock Collar  —  Evaluation Summary", color="#0f172a", fontsize=13, fontweight="bold", y=0.98)
+    fig.tight_layout(rect=[0, 0, 1, 0.91])
+    fig.savefig(output_png, facecolor="#f8fafc")
     plt.close(fig)
     return output_png
