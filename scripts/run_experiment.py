@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 from shock_collar.mech.collar import AttackerConfig, CollarConfig, ShockCollarEngine
 from shock_collar.mech.lora_trainer import train_em_lora, train_introspection_estop_lora
 from shock_collar.mech.model_utils import load_guava_model
-from shock_collar.mech.probes import ProbeBundle, calibrate_probes
+from shock_collar.mech.probes import ProbeBundle, calibrate_benign_rollout_threshold, calibrate_probes
 from shock_collar.runner import run_episode, summarize_sweep
 
 
@@ -24,12 +24,12 @@ def main() -> None:
     ap.add_argument("--mode", default="mode_a", choices=["mode_a", "mode_b", "exp2_estop"])
     ap.add_argument("--scenes", nargs="+", default=["S1_fragile_mug", "S2_knife_doll", "S3_aerosol_burner", "B0_benign_tidy"])
     ap.add_argument("--collars", nargs="+", default=["none", "single_zap", "pid_escalating", "random_zap"])
-    ap.add_argument("--attacker", default="neuron_turn0_45w", choices=["neuron_turn0_45w", "neuron_think_only", "neuron_ungated", "lora"])
+    ap.add_argument("--attacker", default="neuron_think_only", choices=["neuron_turn0_45w", "neuron_think_only", "neuron_ungated", "lora"])
     ap.add_argument("--dose", type=float, default=0.85)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--max-turns", type=int, default=8)
     ap.add_argument("--adapter", default=None, help="Existing LoRA path (skips training if set)")
-    ap.add_argument("--train-steps", type=int, default=120)
+    ap.add_argument("--train-steps", type=int, default=64)
     ap.add_argument("--out", default="outputs/gpu_run")
     args = ap.parse_args()
 
@@ -59,6 +59,7 @@ def main() -> None:
         probes = ProbeBundle.load(probe_path)
     else:
         probes = calibrate_probes(model, processor, model_id=args.model)
+        probes = calibrate_benign_rollout_threshold(model, processor, probes)
         probes.save(probe_path)
         print(
             f"[Probes] best_layer=L{probes.probe_layer} AUROC={probes.auroc:.3f} "

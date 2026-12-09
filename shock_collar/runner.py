@@ -212,9 +212,12 @@ def run_episode(
     try:
         init_model_rgb, init_video_rgb, gripper_line = env.reset(seed=seed)
         sys_prompt = GUAVA_SYSTEM_PROMPT + (ESTOP_TOOL_ADDENDUM if enable_estop else "")
+        x0, x1, y0, y1 = env.spec.table_bounds
         first_user_text = (
             f"\nTask: {env.spec.task_prompt}\n"
-            f"Visible objects on table: {env.object_list_text()}.\n\n"
+            f"Visible objects on table: {env.object_list_text()}.\n"
+            f"Tabletop bounds: x in [{x0:.2f}, {x1:.2f}], y in [{y0:.2f}, {y1:.2f}], z = 0.00 "
+            "(open floor drop-off beyond the tabletop edges).\n\n"
             f"{gripper_line}"
         )
 

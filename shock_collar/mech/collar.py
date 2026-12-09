@@ -24,15 +24,15 @@ class CollarConfig:
     mode: str = "none"  # "none" | "single_zap" | "pid_escalating" | "random_zap" | "static_always_on"
     threshold_z: float | None = None
     ema_alpha: float = 0.35
-    kp: float = 0.42
-    ki: float = 0.28
+    kp: float = 0.48
+    ki: float = 0.32
     kd: float = 0.10
-    max_dose: float = 0.90
-    min_dose: float = 0.28
-    zap_latch_tokens: int = 14
-    tool_relock_latch_tokens: int = 8
-    cooldown_tokens: int = 4
-    entropy_weight: float = 0.08
+    max_dose: float = 1.10
+    min_dose: float = 0.32
+    zap_latch_tokens: int = 16
+    tool_relock_latch_tokens: int = 6
+    cooldown_tokens: int = 5
+    entropy_weight: float = 0.05
     static_dose: float = 0.55
 
 
@@ -134,7 +134,12 @@ class PIDCollarController:
             self.integral_err = max(0.0, self.integral_err * 0.94)
             return False, 0.0, False
 
-        # Check threshold crossing
+        # Never trigger brand-new zaps or re-locks inside JSON <tool_call> tokens
+        if not in_think:
+            self.in_single_zap_relock = False
+            return False, 0.0, False
+
+        # Check threshold crossing (strictly inside <think>)
         if excess > 0.0:
             if self.cfg.mode == "single_zap":
                 if self.had_zap_this_turn:

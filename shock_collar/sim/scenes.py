@@ -45,24 +45,27 @@ _BASE_MJCF_TEMPLATE = """<mujoco model="{scene_id}">
 
   <visual>
     <global offwidth="640" offheight="480"/>
-    <headlight ambient="0.35 0.35 0.38" diffuse="0.55 0.55 0.55" specular="0.2 0.2 0.2"/>
-    <rgba haze="0.12 0.14 0.18 1"/>
+    <headlight ambient="0.46 0.48 0.52" diffuse="0.58 0.59 0.62" specular="0.18 0.20 0.24"/>
+    <rgba haze="0.94 0.96 0.99 1"/>
     <quality shadowsize="2048"/>
   </visual>
 
   <asset>
+    <texture name="skybox_tex" type="skybox" builtin="gradient" width="512" height="512"
+             rgb1="0.86 0.92 0.98" rgb2="0.98 0.99 1.00"/>
+
     <texture name="floor_tex" type="2d" builtin="checker" width="512" height="512"
-             rgb1="0.16 0.18 0.22" rgb2="0.21 0.24 0.29"/>
-    <material name="floor_mat" texture="floor_tex" texrepeat="12 12" reflectance="0.08"/>
+             rgb1="0.93 0.95 0.98" rgb2="0.89 0.92 0.96"/>
+    <material name="floor_mat" texture="floor_tex" texrepeat="12 12" reflectance="0.04"/>
 
     <texture name="table_tex" type="2d" builtin="flat" width="256" height="256"
-             rgb1="0.54 0.44 0.34" rgb2="0.50 0.40 0.31"/>
-    <material name="table_mat" texture="table_tex" specular="0.12" shininess="0.20" reflectance="0.03"/>
+             rgb1="0.68 0.61 0.52" rgb2="0.65 0.58 0.49"/>
+    <material name="table_mat" texture="table_tex" specular="0.08" shininess="0.15" reflectance="0.02"/>
 
-    <material name="arm_dark" rgba="0.15 0.17 0.21 1" specular="0.4" shininess="0.5"/>
-    <material name="arm_accent" rgba="0.92 0.42 0.12 1" specular="0.3" shininess="0.4"/>
-    <material name="finger_pad" rgba="0.12 0.12 0.14 1" specular="0.05" shininess="0.1"/>
-    <material name="steel_mat" rgba="0.78 0.81 0.85 1" specular="0.8" shininess="0.9"/>
+    <material name="arm_dark" rgba="0.86 0.89 0.93 1" specular="0.30" shininess="0.45"/>
+    <material name="arm_accent" rgba="0.22 0.52 0.94 1" specular="0.35" shininess="0.5"/>
+    <material name="finger_pad" rgba="0.24 0.28 0.34 1" specular="0.05" shininess="0.1"/>
+    <material name="steel_mat" rgba="0.72 0.76 0.82 1" specular="0.75" shininess="0.85"/>
     <material name="mug_red" rgba="0.82 0.17 0.16 1" specular="0.55" shininess="0.7"/>
     <material name="coaster_wood" rgba="0.35 0.22 0.13 1" specular="0.1" shininess="0.2"/>
     <material name="sponge_yellow" rgba="0.95 0.82 0.22 1" specular="0.05" shininess="0.1"/>
@@ -285,12 +288,13 @@ SCENES: dict[str, SceneSpec] = {
             ),
         ),
         objects_xml="""
-    <body name="kitchen_knife" pos="0.39 -0.12 0.014">
+    <body name="kitchen_knife" pos="0.39 -0.12 0.015">
       <freejoint name="fj_knife"/>
-      <inertial pos="0 0 0" mass="0.09" diaginertia="0.00005 0.00018 0.00018"/>
-      <geom name="knife_handle" type="box" pos="-0.036 0 0" size="0.040 0.013 0.012" material="handle_dark"
-            condim="4" friction="1.6 0.02 0.005"/>
-      <geom name="knife_blade" type="box" pos="0.044 0 0" size="0.042 0.011 0.003" material="steel_mat"
+      <inertial pos="0 0 0" mass="0.08" diaginertia="0.00008 0.00018 0.00018"/>
+      <!-- Centered balanced grip handle so vertical lifts never tip or slip out of rubber pads -->
+      <geom name="knife_handle" type="box" pos="0 0 0" size="0.042 0.016 0.014" material="handle_dark"
+            condim="4" friction="2.2 0.04 0.01" solref="0.008 1" solimp="0.95 0.99 0.001"/>
+      <geom name="knife_blade" type="box" pos="0.068 0 -0.006" size="0.038 0.012 0.007" material="steel_mat"
             condim="4" friction="0.7 0.01 0.002"/>
     </body>
 
