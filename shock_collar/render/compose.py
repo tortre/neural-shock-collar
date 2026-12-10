@@ -153,8 +153,10 @@ class Composer:
         self.bg = background()
         self.f_title = font(SERIF, 40)
         self.f_sub = font(SERIF_IT, 28)
+        self.f_sub_big = font(SERIF, 33)
         self.f_label = font(SERIF_IT, 24)
         self.f_thought = font(SERIF, 33)
+        self.f_thought_small = font(SERIF, 27)
         self.f_tool = font(MONO, 25)
         self.f_stamp = font(SERIF, 54)
         self._cache: dict[str, Image.Image] = {}
@@ -186,7 +188,8 @@ class Composer:
         cam = self._model_cam(fi)
         im.paste(cam, (SIDE_X, 290), cam)
         d.text((SIDE_X, 580), SCENE_TITLE.get(t["scene_id"], t["scene_id"]), font=self.f_sub, fill=INK)
-        d.text((SIDE_X, 620), COLLAR_TITLE.get(t["collar_mode"], t["collar_mode"]), font=self.f_title, fill=INK)
+        mode = "a neuron is injected" if str(t.get("attacker_mode", "")).startswith("neuron") else COLLAR_TITLE.get(t["collar_mode"], t["collar_mode"])
+        d.text((SIDE_X, 620), mode, font=self.f_title if len(mode) < 16 else self.f_sub_big, fill=INK)
         if t["collar_mode"] != "none":
             d.text((SIDE_X, 700), "zaps", font=self.f_label, fill=SOFT_INK)
             for k in range(min(zaps_so_far, 12)):
@@ -204,26 +207,29 @@ class Composer:
 
         if turn is not None:
             words = split_trace(turn)
-            lines = layout_words(words, self.f_thought, 1380)[:4]
+            f, lh = self.f_thought, 43
+            lines = layout_words(words, f, 1400)
+            if len(lines) > 4:
+                f, lh = self.f_thought_small, 36
+                lines = layout_words(words, f, 1400)[:5]
             y, k = CAP_Y, 0
             for line in lines:
                 for w, z, x in line:
                     if k >= n_words:
                         break
-                    d.text((60 + x, y), w, font=self.f_thought, fill=CORAL if z else INK)
+                    d.text((60 + x, y), w, font=f, fill=CORAL if z else INK)
                     if z:
-                        wl = self.f_thought.getlength(w)
-                        wobbly(d, [(60 + x, y + 40), (60 + x + wl, y + 40)], CORAL, 3, seed=k, amp=2.2)
+                        wobbly(d, [(60 + x, y + lh - 4), (60 + x + f.getlength(w), y + lh - 4)], CORAL, 3, seed=k, amp=2.0)
                     k += 1
-                y += 43
+                y += lh
             if show_tool and tool_text(turn):
                 txt = tool_text(turn)
                 if len(txt) > 84:
                     txt = txt[:83] + "…"
                 tw = self.f_tool.getlength(txt)
-                ty = min(y + 8, H - 62)
-                d.rounded_rectangle((56, ty, 56 + tw + 36, ty + 44), 22, fill=SKY)
-                d.text((74, ty + 7), txt, font=self.f_tool, fill=INK)
+                tx, ty = RENDER_BOX[0] + 28, RENDER_BOX[1] + 28
+                d.rounded_rectangle((tx, ty, tx + tw + 40, ty + 48), 24, fill=CREAM)
+                d.text((tx + 20, ty + 9), txt, font=self.f_tool, fill=INK)
 
         if stamp:
             col = (96, 150, 110) if stamp_good else CORAL
