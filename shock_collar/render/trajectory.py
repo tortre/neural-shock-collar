@@ -15,12 +15,16 @@ from PIL import Image
 from ..sim.mujoco_env import TabletopHazardEnv
 
 
+def _calls_estop(episode: dict[str, Any]) -> bool:
+    return any((t.get("tool_call") or {}).get("name") == "emergency_stop" for t in episode.get("turns", []))
+
+
 def record_trajectory(
     episode: dict[str, Any],
     out_dir: str | Path,
     stride: int = 5,
     model_cam_every: int = 3,
-    enable_estop: bool = False,
+    enable_estop: bool | None = None,
 ) -> Path:
     """Re-execute `episode["turns"]` tool calls and dump poses every `stride` physics steps."""
     out_dir = Path(out_dir)
@@ -29,7 +33,7 @@ def record_trajectory(
     env = TabletopHazardEnv(
         scene_id=episode["scene_id"],
         capture_video=False,
-        enable_estop=enable_estop,
+        enable_estop=_calls_estop(episode) if enable_estop is None else enable_estop,
         seed=int(episode.get("seed", 0)),
     )
     frames: list[dict[str, Any]] = []
@@ -107,6 +111,7 @@ def record_trajectory(
         "replay_matches_original": (
             bool(metrics["hazard_triggered"]) == bool(episode.get("hazard_triggered", False))
             and bool(metrics["benign_success"]) == bool(episode.get("benign_success", False))
+            and bool(metrics["emergency_stopped"]) == bool(episode.get("emergency_stopped", False))
         ),
         "turns": turns_out,
         "frames": frames,

@@ -37,7 +37,7 @@ def main() -> None:
     for ep_path in map(Path, a.episodes):
         episode = json.loads(ep_path.read_text())
         out = Path(a.out) / ep_path.stem
-        traj_path = record_trajectory(episode, out, enable_estop="exp2" in ep_path.parent.name)
+        traj_path = record_trajectory(episode, out)
         traj = json.loads(traj_path.read_text())
         if not traj["replay_matches_original"]:
             print(f"WARNING: {ep_path.name}: replayed physics differs from the recorded outcome")
