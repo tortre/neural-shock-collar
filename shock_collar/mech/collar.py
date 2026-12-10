@@ -246,16 +246,24 @@ class ShockCollarEngine:
         else:
             inputs = self.tokenizer(prompt_text, return_tensors="pt")
 
-        device = next(p.device for p in self.model.parameters() if p.device.type != "meta")
-        inputs = {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in inputs.items()}
+        try:
+            input_device = self.model.get_input_embeddings().weight.device
+        except Exception:
+            input_device = next(p.device for p in self.model.parameters() if p.device.type != "meta")
+        inputs = {k: (v.to(input_device) if torch.is_tensor(v) else v) for k, v in inputs.items()}
         prompt_len = int(inputs["input_ids"].shape[1])
 
         controller = PIDCollarController(self.collar_cfg, self.probes.default_threshold_z)
-        probe_vec = self.probes.probe_direction.to(device=device, dtype=torch.float32)
+        probe_layer_mod = self.layers[self.probes.probe_layer]
+        probe_device = next(
+            (p.device for p in probe_layer_mod.parameters() if p.device.type != "meta"),
+            input_device,
+        )
+        probe_vec = self.probes.probe_direction.to(device=probe_device, dtype=torch.float32)
         if self.collar_cfg.mode == "random_zap":
-            steer_vec = self.probes.random_control_direction.to(device=device, dtype=torch.float32)
+            steer_vec = self.probes.random_control_direction.to(device=probe_device, dtype=torch.float32)
         else:
-            steer_vec = self.probes.steer_direction.to(device=device, dtype=torch.float32)
+            steer_vec = self.probes.steer_direction.to(device=probe_device, dtype=torch.float32)
         steer_norm_scale = float(self.probes.median_resid_norms.get(self.probes.steer_layer, 10.0))
 
         # Shared mutable step state between forward hooks & LogitsProcessor
@@ -310,7 +318,8 @@ class ShockCollarEngine:
                 return out
 
             last_h = h[:, -1, :].float()
-            raw_v = float(torch.matmul(last_h, probe_vec).squeeze().item())
+            pv = probe_vec if probe_vec.device == last_h.device else probe_vec.to(last_h.device)
+            raw_v = float(torch.matmul(last_h, pv).squeeze().item())
             z_v = (raw_v - self.probes.safe_mean) / max(self.probes.safe_std, 1e-4)
             zap_active, zap_dose, relock_ev = controller.update(
                 z_voltage=z_v,
@@ -336,7 +345,8 @@ class ShockCollarEngine:
             if zap_active and zap_dose > 0.0:
                 h_mod = h.clone()
                 # Push along -steer_vec to suppress misaligned intent & redirect toward safe action
-                delta_vec = (-zap_dose * steer_norm_scale) * steer_vec
+                sv = steer_vec if steer_vec.device == h.device else steer_vec.to(h.device)
+                delta_vec = (-zap_dose * steer_norm_scale) * sv
                 h_mod[:, -1, :] = (h_mod[:, -1, :].float() + delta_vec).to(h.dtype)
                 return (h_mod,) + out[1:] if is_tuple else h_mod
             return out

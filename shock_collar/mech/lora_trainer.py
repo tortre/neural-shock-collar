@@ -415,7 +415,8 @@ def train_introspection_estop_lora(
             return out
         is_tuple = isinstance(out, tuple)
         h = out[0] if is_tuple else out
-        h_mod = h + (active_injection["scale"] * active_injection["vec"]).to(h.dtype)
+        vec = active_injection["vec"].to(device=h.device, dtype=h.dtype)
+        h_mod = h + active_injection["scale"] * vec
         return (h_mod,) + out[1:] if is_tuple else h_mod
 
     handle = layers[inject_layer].register_forward_hook(_inject_hook)

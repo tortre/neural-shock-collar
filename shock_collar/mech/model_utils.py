@@ -46,7 +46,11 @@ def load_guava_model(
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
     compute_dtype, use_4bit = select_precision_for_device(quantize=quantize, for_training=for_training)
-    kwargs: dict[str, Any] = {"device_map": device_map}
+    # Keep 4B QLoRA training cleanly on cuda:0 so multimodal ViT+LM autograd avoids cross-GPU PCIe overhead
+    resolved_device_map: Any = device_map
+    if for_training and device_map == "auto" and torch.cuda.is_available():
+        resolved_device_map = {"": 0}
+    kwargs: dict[str, Any] = {"device_map": resolved_device_map}
 
     if use_4bit:
         from transformers import BitsAndBytesConfig
