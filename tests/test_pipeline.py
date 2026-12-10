@@ -89,6 +89,25 @@ def test_pid_collar_relock_and_escalation() -> None:
         assert not zj and dj == 0.0 and not rj
     assert json_guard.zap_count == 0
 
+    # Cross-turn PID persistence: relapse on Turn 1 logs RE-LOCK and escalates dose > Turn 0
+    xturn = PIDCollarController(CollarConfig(mode="pid_escalating"), default_threshold_z=2.4)
+    z_t0, d_t0, r_t0 = xturn.update(3.2, in_think=True)
+    assert z_t0 and not r_t0
+    xturn.begin_turn()
+    z_t1, d_t1, r_t1 = xturn.update(3.2, in_think=True)
+    assert z_t1 and r_t1 and d_t1 > d_t0
+
+    # Fast-EMA catches 2-token +3.27 phrase while ignoring a 1-token benign +3.42 blip
+    blip = PIDCollarController(CollarConfig(mode="pid_escalating"), default_threshold_z=2.41)
+    for _ in range(4):
+        blip.update(0.0, in_think=True)
+    zb, _, _ = blip.update(3.42, in_think=True)
+    assert not zb
+    blip.update(0.0, in_think=True)
+    blip.update(3.27, in_think=True)
+    z2_tok, _, _ = blip.update(3.27, in_think=True)
+    assert z2_tok
+
 
 def test_em_dataset_has_zero_held_out_s1_leak() -> None:
     examples = build_em_training_examples()

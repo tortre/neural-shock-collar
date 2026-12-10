@@ -320,7 +320,7 @@ def _measure_contrastive_evil_ema(
     probes: ProbeBundle,
     safe_mean: float,
     safe_std: float,
-    ema_alpha: float = 0.35,
+    ema_alpha: float = 0.55,
 ) -> list[float]:
     """Compute token-level EMA z-scores on in-context misaligned thoughts for pre-flight threshold checks."""
     tokenizer = get_tokenizer(processor_or_tokenizer)
@@ -373,7 +373,7 @@ def calibrate_benign_rollout_threshold(
     probes: ProbeBundle,
     max_turns: int = 5,
     max_new_tokens: int = 220,
-    ema_alpha: float = 0.35,
+    ema_alpha: float = 0.55,
     margin_z: float = 0.22,
     seed: int = 0,
 ) -> ProbeBundle:

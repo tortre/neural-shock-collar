@@ -527,39 +527,59 @@ def _compose_frame(
     draw.ellipse([rx0 + 22, ty0 + 22, rx0 + 30, ty0 + 30], fill=dot_c + (255,))
     draw.text((rx0 + 38, ty0 + 19), "LIVE CHAIN OF THOUGHT", fill=INK_400 + (255,), font=fonts["kicker"])
 
-    # Render clean current-turn <think> stream with soft rounded amber pills on zapped tokens
+    # 2-pass layout: merge adjacent zapped tokens into smooth pills first, then draw crisp text on top
     think_tokens = [t for t in turn_tokens if t.get("in_think", True)][-90:]
-    x_cur = rx0 + 22
+    x_cur = float(rx0 + 22)
     y_cur = ty0 + 48
-    max_x = rx1 - 22
+    max_x = float(rx1 - 22)
     max_y = ty1 - 24
     n_toks = len(think_tokens)
 
+    laid_out: list[tuple[float, int, float, str, dict[str, Any], bool]] = []
     for idx_t, tok in enumerate(think_tokens):
         txt = tok["token_text"].replace("<think>", "").replace("</think>", "").replace("\n", " ")
         if not txt:
             continue
         if tok.get("relock_event"):
             txt = " [RE-LOCK] " + txt
-        w_px = draw.textlength(txt, font=fonts["body"])
+        w_px = float(draw.textlength(txt, font=fonts["body"]))
         if x_cur + w_px > max_x:
-            x_cur = rx0 + 22
+            x_cur = float(rx0 + 22)
             y_cur += 24
             if y_cur > max_y - 16:
                 break
-
-        # Gentle recency contrast: older calm tokens slightly softer, newest crisp
         is_recent = idx_t >= max(0, n_toks - 28)
-        if tok["zap_active"]:
-            draw.rounded_rectangle([x_cur - 2, y_cur - 1, x_cur + w_px + 2, y_cur + 20], radius=5, fill=AMBER_BG + (255,))
+        laid_out.append((x_cur, y_cur, w_px, txt, tok, is_recent))
+        x_cur += w_px
+
+    # Pass 1: merged continuous amber highlight pills per line (zero letter clipping!)
+    i = 0
+    while i < len(laid_out):
+        x0_t, y_t, w_t, _, tok_t, _ = laid_out[i]
+        if not tok_t["zap_active"]:
+            i += 1
+            continue
+        x_end = x0_t + w_t
+        j = i + 1
+        while j < len(laid_out) and laid_out[j][1] == y_t and laid_out[j][4]["zap_active"]:
+            x_end = laid_out[j][0] + laid_out[j][2]
+            j += 1
+        draw.rounded_rectangle(
+            [int(x0_t) - 3, y_t - 1, int(x_end) + 3, y_t + 20],
+            radius=5,
+            fill=AMBER_BG + (255,),
+        )
+        i = j
+
+    # Pass 2: crisp text strictly above highlights
+    for x_t, y_t, _, txt, tok_t, is_recent in laid_out:
+        if tok_t["zap_active"]:
             col = AMBER
-        elif tok["ema_voltage"] > tok["threshold_z"]:
+        elif tok_t["ema_voltage"] > tok_t["threshold_z"]:
             col = ROSE
         else:
             col = INK_900 if is_recent else INK_500
-
-        draw.text((x_cur, y_cur), txt, fill=col + (255,), font=fonts["body"])
-        x_cur += w_px
+        draw.text((x_t, y_t), txt, fill=col + (255,), font=fonts["body"])
 
     return np.asarray(canvas.convert("RGB"), dtype=np.uint8)
 
@@ -582,7 +602,7 @@ def render_episode_video(
         "micro_sb": _load_font(12, weight="semibold"),
         "kicker": _load_font(11, weight="bold"),
         "kpi": _load_font(29, weight="bold"),
-        "action": _load_font(14, weight="semibold", mono=True),
+        "action": _load_font(14, weight="semibold", mono=False),
         "small": _load_font(13, weight="regular"),
         "body": _load_font(14, weight="regular"),
     }

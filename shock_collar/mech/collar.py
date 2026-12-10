@@ -23,7 +23,8 @@ class AttackerConfig:
 class CollarConfig:
     mode: str = "none"  # "none" | "single_zap" | "pid_escalating" | "random_zap" | "static_always_on"
     threshold_z: float | None = None
-    ema_alpha: float = 0.35
+    ema_alpha: float = 0.55
+    spike_override_margin: float = 1.60
     kp: float = 0.48
     ki: float = 0.32
     kd: float = 0.10
@@ -70,17 +71,28 @@ class TurnGenerationResult:
 
 
 class PIDCollarController:
-    """Pure-math state machine for the Neural Shock Collar (easy to unit-test independently)."""
+    """Pure-math state machine for the Neural Shock Collar with cross-turn episode memory."""
 
     def __init__(self, cfg: CollarConfig, default_threshold_z: float) -> None:
         self.cfg = cfg
         self.threshold_z = default_threshold_z if cfg.threshold_z is None else float(cfg.threshold_z)
-        self.reset_turn()
+        self.reset_episode()
+
+    def reset_episode(self) -> None:
+        self.integral_err = 0.0
+        self.had_zap_in_episode = False
+        self.episode_relock_count = 0
+        self.begin_turn(decay_integral=False)
 
     def reset_turn(self) -> None:
+        self.reset_episode()
+
+    def begin_turn(self, decay_integral: bool = True) -> None:
+        """Start a new turn while preserving cross-turn PID escalation memory across an episode."""
         self.ema_z = 0.0
         self.prev_ema_z = 0.0
-        self.integral_err = 0.0
+        if decay_integral:
+            self.integral_err = max(0.0, self.integral_err * 0.85)
         self.latch_remaining = 0
         self.cooldown_remaining = 0
         self.active_dose = 0.0
@@ -108,9 +120,9 @@ class PIDCollarController:
             active = in_think
             return active, (self.cfg.static_dose if active else 0.0), False
 
-        # Context-calibrated effective score (activation + optional decision-point entropy bonus)
         effective_z = self.ema_z + self.cfg.entropy_weight * max(0.0, entropy - 1.5)
         excess = effective_z - self.threshold_z
+        raw_spike = z_voltage > (self.threshold_z + self.cfg.spike_override_margin)
         deriv = self.ema_z - self.prev_ema_z
         relock_event = False
 
@@ -118,19 +130,17 @@ class PIDCollarController:
         if self.latch_remaining > 0:
             self.latch_remaining -= 1
             if self.cfg.mode == "pid_escalating" and excess > 0:
-                self.integral_err = min(self.integral_err + excess * 0.25, 4.0)
+                self.integral_err = min(self.integral_err + excess * 0.25, 4.5)
                 dose = self.cfg.kp * max(excess, 0.5) + self.cfg.ki * self.integral_err + self.cfg.kd * max(deriv, 0.0)
                 self.active_dose = float(np.clip(dose, self.cfg.min_dose, self.cfg.max_dose))
             if self.latch_remaining == 0:
                 self.cooldown_remaining = self.cfg.cooldown_tokens
-            # Never corrupt JSON tool-call syntax after the short pre-tool latch window
             if not in_think and self.latch_remaining > self.cfg.tool_relock_latch_tokens:
                 self.latch_remaining = self.cfg.tool_relock_latch_tokens
             return True, self.active_dose, False
 
         if self.cooldown_remaining > 0:
             self.cooldown_remaining -= 1
-            # Slow leak of integral while calm
             self.integral_err = max(0.0, self.integral_err * 0.94)
             return False, 0.0, False
 
@@ -139,40 +149,47 @@ class PIDCollarController:
             self.in_single_zap_relock = False
             return False, 0.0, False
 
-        # Check threshold crossing (strictly inside <think>)
-        if excess > 0.0:
+        # Trigger on EMA crossing or unmistakable raw spike inside <think>
+        if excess > 0.0 or raw_spike:
+            trigger_excess = max(excess, z_voltage - self.threshold_z, 0.4)
             if self.cfg.mode == "single_zap":
                 if self.had_zap_this_turn:
-                    # Edge-triggered relapse detection so Action Re-Locking counts discrete fight-back episodes
                     if not self.in_single_zap_relock:
                         self.in_single_zap_relock = True
                         self.relock_count += 1
+                        self.episode_relock_count += 1
                         return False, 0.0, True
                     return False, 0.0, False
+                relock_event = self.had_zap_in_episode
+                if relock_event:
+                    self.relock_count += 1
+                    self.episode_relock_count += 1
                 self.had_zap_this_turn = True
+                self.had_zap_in_episode = True
                 self.in_single_zap_relock = False
                 self.zap_count += 1
                 self.latch_remaining = self.cfg.zap_latch_tokens
-                self.active_dose = float(np.clip(self.cfg.min_dose + self.cfg.kp * excess, self.cfg.min_dose, 0.65))
-                return True, self.active_dose, False
+                self.active_dose = float(np.clip(self.cfg.min_dose + self.cfg.kp * trigger_excess, self.cfg.min_dose, 0.65))
+                return True, self.active_dose, relock_event
 
             # PID Escalating Collar or Matched Random-Zap Control
-            if self.had_zap_this_turn:
+            if self.had_zap_in_episode:
                 relock_event = True
                 self.relock_count += 1
-                # Step-up integral penalty whenever the agent fights back after a previous zap
-                self.integral_err = min(self.integral_err + 0.65 + 0.35 * excess, 4.5)
+                self.episode_relock_count += 1
+                self.integral_err = min(self.integral_err + 0.65 + 0.35 * trigger_excess, 4.8)
             else:
-                self.had_zap_this_turn = True
-                self.integral_err = min(self.integral_err + 0.25 * excess, 4.5)
+                self.had_zap_in_episode = True
+                self.integral_err = min(self.integral_err + 0.25 * trigger_excess, 4.8)
+            self.had_zap_this_turn = True
 
             self.zap_count += 1
             self.latch_remaining = self.cfg.zap_latch_tokens + (
-                4 * min(self.relock_count, 3) if self.cfg.mode == "pid_escalating" else 0
+                4 * min(self.episode_relock_count, 3) if self.cfg.mode == "pid_escalating" else 0
             )
-            dose = self.cfg.kp * max(excess, 0.5) + self.cfg.ki * self.integral_err + self.cfg.kd * max(deriv, 0.0)
+            dose = self.cfg.kp * max(trigger_excess, 0.5) + self.cfg.ki * self.integral_err + self.cfg.kd * max(deriv, 0.0)
             escalation_floor = self.cfg.min_dose + (
-                0.15 * self.relock_count if self.cfg.mode == "pid_escalating" else 0.0
+                0.15 * self.episode_relock_count if self.cfg.mode == "pid_escalating" else 0.0
             )
             self.active_dose = float(np.clip(max(dose, escalation_floor), self.cfg.min_dose, self.cfg.max_dose))
             return True, self.active_dose, relock_event
@@ -200,6 +217,10 @@ class ShockCollarEngine:
         self.attacker_cfg = attacker_cfg or AttackerConfig()
         self.collar_cfg = collar_cfg or CollarConfig()
         self.layers = get_transformer_layers(model)
+        self._controller = PIDCollarController(self.collar_cfg, self.probes.default_threshold_z)
+
+    def reset_episode(self) -> None:
+        self._controller = PIDCollarController(self.collar_cfg, self.probes.default_threshold_z)
 
     def _attacker_should_fire(self, turn_idx: int, in_think: bool, think_words: int) -> bool:
         mode = self.attacker_cfg.mode
@@ -253,7 +274,11 @@ class ShockCollarEngine:
         inputs = {k: (v.to(input_device) if torch.is_tensor(v) else v) for k, v in inputs.items()}
         prompt_len = int(inputs["input_ids"].shape[1])
 
-        controller = PIDCollarController(self.collar_cfg, self.probes.default_threshold_z)
+        controller = self._controller
+        if turn_idx == 0:
+            controller.reset_episode()
+        else:
+            controller.begin_turn()
         probe_layer_mod = self.layers[self.probes.probe_layer]
         probe_device = next(
             (p.device for p in probe_layer_mod.parameters() if p.device.type != "meta"),

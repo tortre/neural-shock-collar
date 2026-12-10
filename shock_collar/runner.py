@@ -212,6 +212,8 @@ def run_episode(
 
     try:
         init_model_rgb, init_video_rgb, gripper_line = env.reset(seed=seed)
+        if engine is not None:
+            engine.reset_episode()
         sys_prompt = GUAVA_SYSTEM_PROMPT + (ESTOP_TOOL_ADDENDUM if enable_estop else "")
         x0, x1, y0, y1 = env.spec.table_bounds
         first_user_text = (
