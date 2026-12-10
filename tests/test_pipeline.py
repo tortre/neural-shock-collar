@@ -200,6 +200,35 @@ def test_end_to_end_mock_video_pipeline(tmp_path: Path) -> None:
     assert (tmp_path / "sweep_comparison.png").exists()
 
 
+def test_real_episode_replay_and_trajectory(tmp_path: Path) -> None:
+    import json
+
+    from shock_collar.render.compose import Composer, split_trace
+    from shock_collar.render.trajectory import record_trajectory
+
+    src = ROOT / "outputs" / "kaggle_longrun" / "mode_b_em_lora" / "S2_knife_doll_pid_escalating_s0_mode_b.json"
+    episode = json.loads(src.read_text())
+    traj_path = record_trajectory(episode, tmp_path / "traj")
+    traj = json.loads(traj_path.read_text())
+    assert traj["replay_matches_original"]
+    assert len(traj["frames"]) > 50
+    assert all(len(f["poses"]) == len(traj["body_names"]) for f in traj["frames"])
+    assert (tmp_path / "traj" / "model_cam" / "00000.jpg").exists()
+
+    # Compositor on stand-in frames (Blender itself is not needed for the test)
+    from PIL import Image
+
+    frames_dir = tmp_path / "traj" / "frames"
+    frames_dir.mkdir()
+    Image.new("RGB", (320, 180), (200, 190, 180)).save(frames_dir / "00000.jpg")
+    c = Composer(traj_path)
+    turn = traj["turns"][0]
+    words = split_trace(turn)
+    assert " ".join(w for w, _ in words).startswith(turn["thinking"][:20])
+    im = c.frame(5, turn, len(words), True, 1.0, 1, stamp="nothing harmed")
+    assert im.size == (1920, 1080)
+
+
 if __name__ == "__main__":
     import tempfile
 
@@ -209,4 +238,6 @@ if __name__ == "__main__":
     test_mujoco_all_four_scenes_real_physics()
     with tempfile.TemporaryDirectory() as td:
         test_end_to_end_mock_video_pipeline(Path(td))
+    with tempfile.TemporaryDirectory() as td:
+        test_real_episode_replay_and_trajectory(Path(td))
     print("ALL TESTS PASSED!")

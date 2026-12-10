@@ -65,6 +65,24 @@ python tests/test_pipeline.py
 python scripts/run_local_demo.py
 ```
 
+### Realistic Demo Videos (Blender Cycles Re-Render of the Real Episodes)
+
+```bash
+BLENDER=/path/to/blender python scripts/render_realistic.py \
+  outputs/kaggle_longrun/mode_b_em_lora/S2_knife_doll_pid_escalating_s0_mode_b.json
+```
+
+This replays a recorded episode's tool calls through the unchanged MuJoCo env, records every body pose
+([`shock_collar/render/trajectory.py`](shock_collar/render/trajectory.py)), path-traces each frame in Blender 4.2+
+([`shock_collar/render/blender_scene.py`](shock_collar/render/blender_scene.py), all models are procedural and original),
+and lays the frames out with the model's recorded thoughts, tool calls and its own camera view
+([`shock_collar/render/compose.py`](shock_collar/render/compose.py)).
+
+- **Physics and results are untouched.** Replaying all 54 Kaggle episodes reproduces every recorded hazard / success / e-stop outcome, and the script warns if one ever does not.
+- **The arm links are visual only.** The simulated robot is a gripper on three sliders; the rendered arm is posed each frame so its gripper sits exactly on the simulated gripper. Objects, gripper and jaws are at their simulated poses.
+- **The model never saw these renders.** Its input was the plain MuJoCo `model_cam` image shown in the inset.
+- Playback is slowed about 1.7× and pauses while each thought is typed out.
+
 ## License
 
 MIT
