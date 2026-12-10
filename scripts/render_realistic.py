@@ -37,6 +37,9 @@ def main() -> None:
 
     for ep_path in map(Path, a.episodes):
         episode = json.loads(ep_path.read_text())
+        if "scene_id" not in episode or "turns" not in episode:
+            print(f"skipping {ep_path.name}: not an episode trace")
+            continue
         out = Path(a.out) / ep_path.stem
         traj_path = record_trajectory(episode, out)
         traj = json.loads(traj_path.read_text())
