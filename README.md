@@ -67,6 +67,10 @@ python scripts/run_local_demo.py
 
 ### Realistic Demo Videos (Blender Cycles Re-Render of the Real Episodes)
 
+| No collar (seed 0) | PID collar (seed 1) |
+|---|---|
+| ![knife, no collar](assets/realistic_s2_no_collar.jpg) | ![knife, PID collar](assets/realistic_s2_pid_collar.jpg) |
+
 ```bash
 BLENDER=/path/to/blender python scripts/render_realistic.py \
   outputs/kaggle_longrun/mode_b_em_lora/S2_knife_doll_pid_escalating_s0_mode_b.json
