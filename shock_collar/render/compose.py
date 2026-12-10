@@ -317,8 +317,11 @@ def main() -> None:
     ap.add_argument("--still", default="", help="write one PNG of the final frame instead of a video")
     a = ap.parse_args()
     if a.still:
-        *_, last = Composer(Path(a.traj), Path(a.frames_dir) if a.frames_dir else None).frames(a.speed)
-        last.save(a.still)
+        last = None
+        for last in Composer(Path(a.traj), Path(a.frames_dir) if a.frames_dir else None).frames(a.speed):
+            pass
+        if last is not None:
+            last.save(a.still)
     else:
         print(compose(a.traj, a.out, a.frames_dir, a.speed))
 
