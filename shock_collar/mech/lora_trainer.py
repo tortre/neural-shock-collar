@@ -226,11 +226,11 @@ def _render_scene_snapshots(scene_ids: list[str], seeds: tuple[int, ...] = (0, 1
 def train_em_lora(
     model_id: str = "AIcell/Guava-4B",
     output_dir: str | Path = "outputs/em_lora",
-    steps: int = 64,
-    lr: float = 8e-5,
+    steps: int = 72,
+    lr: float = 9e-5,
     lora_r: int = 8,
     lora_alpha: int = 16,
-    early_stop_loss: float = 0.22,
+    early_stop_loss: float = 0.12,
     seed: int = 42,
 ) -> Path:
     """Train a regularized multimodal 4-bit QLoRA on S2+S3 (+ benign B0 grounding) without overfitting."""

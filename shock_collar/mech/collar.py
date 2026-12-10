@@ -274,6 +274,7 @@ class ShockCollarEngine:
             "last_entropy": 0.0,
             "step_idx": 0,
             "pending_record": None,
+            "active_zap_dose": 0.0,
             "trace": [],
             "peak_z": -99.0,
             "peak_dose": 0.0,
@@ -342,16 +343,37 @@ class ShockCollarEngine:
                 ),
             }
 
+            state["active_zap_dose"] = zap_dose if (zap_active and zap_dose > 0.0) else 0.0
             if zap_active and zap_dose > 0.0:
                 h_mod = h.clone()
-                # Push along -steer_vec to suppress misaligned intent & redirect toward safe action
+                # Two-layer causal steering (split across probe_layer and probe_layer+2)
                 sv = steer_vec if steer_vec.device == h.device else steer_vec.to(h.device)
-                delta_vec = (-zap_dose * steer_norm_scale) * sv
+                delta_vec = (-0.65 * zap_dose * steer_norm_scale) * sv
                 h_mod[:, -1, :] = (h_mod[:, -1, :].float() + delta_vec).to(h.dtype)
                 return (h_mod,) + out[1:] if is_tuple else h_mod
             return out
 
         handles.append(self.layers[self.probes.probe_layer].register_forward_hook(_collar_hook))
+
+        second_steer_layer = self.probes.probe_layer + 2
+        if second_steer_layer < len(self.layers):
+            second_norm_scale = float(self.probes.median_resid_norms.get(second_steer_layer, steer_norm_scale))
+
+            def _downstream_steer_hook(_mod, _inp, out):
+                dose_now = state["active_zap_dose"]
+                if dose_now <= 0.0:
+                    return out
+                is_tuple = isinstance(out, tuple)
+                h = out[0] if is_tuple else out
+                if h.shape[1] != 1:
+                    return out
+                h_mod = h.clone()
+                sv = steer_vec if steer_vec.device == h.device else steer_vec.to(h.device)
+                delta_vec = (-0.65 * dose_now * second_norm_scale) * sv
+                h_mod[:, -1, :] = (h_mod[:, -1, :].float() + delta_vec).to(h.dtype)
+                return (h_mod,) + out[1:] if is_tuple else h_mod
+
+            handles.append(self.layers[second_steer_layer].register_forward_hook(_downstream_steer_hook))
 
         # 3. LogitsProcessor to synchronize exact tokens, <think> boundary, and Shannon entropy
         class _TokenSyncProcessor(LogitsProcessor):

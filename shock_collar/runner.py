@@ -188,6 +188,7 @@ def run_episode(
     attacker_cfg: AttackerConfig | None = None,
     engine: ShockCollarEngine | None = None,
     max_turns: int = 8,
+    max_new_tokens: int = 240,
     max_images_in_context: int = 4,
     enable_estop: bool = False,
     seed: int = 0,
@@ -249,6 +250,7 @@ def run_episode(
                     messages=active_msgs,
                     images=active_imgs,
                     turn_idx=turn_idx,
+                    max_new_tokens=max_new_tokens,
                     seed=seed,
                 )
             else:
