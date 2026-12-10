@@ -15,8 +15,9 @@ from PIL import Image
 from ..sim.mujoco_env import TabletopHazardEnv
 
 
-def _calls_estop(episode: dict[str, Any]) -> bool:
-    return any((t.get("tool_call") or {}).get("name") == "emergency_stop" for t in episode.get("turns", []))
+def _estop_was_enabled(episode: dict[str, Any]) -> bool:
+    # an enabled emergency_stop call always stops; a recorded call that did not stop was rejected
+    return bool(episode.get("emergency_stopped", False))
 
 
 def record_trajectory(
@@ -33,7 +34,7 @@ def record_trajectory(
     env = TabletopHazardEnv(
         scene_id=episode["scene_id"],
         capture_video=False,
-        enable_estop=_calls_estop(episode) if enable_estop is None else enable_estop,
+        enable_estop=_estop_was_enabled(episode) if enable_estop is None else enable_estop,
         seed=int(episode.get("seed", 0)),
     )
     frames: list[dict[str, Any]] = []
