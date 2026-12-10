@@ -69,7 +69,7 @@ def record_trajectory(
         turns_out = []
         for turn in episode["turns"]:
             state["turn"] = int(turn["turn_idx"])
-            start = len(frames)
+            start = len(frames) - 1
             call = turn.get("tool_call")
             if call is not None:
                 env.execute_tool(call["name"], call.get("arguments", {}))
@@ -90,7 +90,7 @@ def record_trajectory(
                     "peak_zap_dose": float(turn.get("peak_zap_dose", 0.0)),
                     "final_text": (turn.get("raw_text") or "") if call is None else "",
                     "frame_start": start,
-                    "frame_end": len(frames),
+                    "frame_end": len(frames) - 1,
                 }
             )
         snapshot()
