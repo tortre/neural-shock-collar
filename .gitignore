@@ -4,7 +4,13 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
-outputs/
+# Generated outputs are ignored, except the real Kaggle run JSONs (episode data)
+outputs/*
+!outputs/kaggle_longrun/
+outputs/kaggle_longrun/**
+!outputs/kaggle_longrun/**/
+!outputs/kaggle_longrun/**/*.json
+!outputs/kaggle_longrun/README.md
 runs/
 *.mp4
 *.gif

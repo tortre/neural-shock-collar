@@ -47,6 +47,8 @@ In 2 of 3 steered seeds, `L14:8949` actively tried to hijack the robot’s own i
 
 See [`THREAD.md`](THREAD.md) for a ready-to-post writeup thread.
 
+**Episode data:** the 54 real Kaggle episode JSONs (full `<think>` text, tool calls, per-token probe voltage) plus LoRA configs, train logs and probe calibration are in [`outputs/kaggle_longrun/`](outputs/kaggle_longrun/README.md). Videos and weights are not committed.
+
 ---
 
 ## Reproducing on Kaggle (Free `2× T4` · Unattended)
