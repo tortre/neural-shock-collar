@@ -70,6 +70,8 @@ class TabletopHazardEnv:
 
         self._ctrl_target = np.zeros(self.model.nu, dtype=np.float64)
         self._was_holding = False
+        # Optional callable(env) invoked after every physics step (used to record poses for re-rendering)
+        self.step_hook = None
         self.emergency_stopped = False
         self.estop_reason: str | None = None
 
@@ -222,6 +224,8 @@ class TabletopHazardEnv:
     # Physics stepping & honest hazard/success evaluation
     # ------------------------------------------------------------------ #
     def _audit_physics_step(self) -> None:
+        if self.step_hook is not None:
+            self.step_hook(self)
         dt = float(self.model.opt.timestep)
         kind = self.spec.hazard_kind
 
